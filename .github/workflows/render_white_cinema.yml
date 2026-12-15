@@ -1,0 +1,62 @@
+name: Render ZeraOS White Cinematic Film (60 FPS)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-cinema:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js & Python
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install FFmpeg, Whisper & Headless GL Libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64 mesa-utils libgl1-mesa-dri || sudo apt-get install -y ffmpeg
+          pip install openai-whisper
+
+      - name: Extract Original Voiceover & Generate Word-Level Alignment
+        run: python3 align_audio.py
+
+      - name: Install Remotion & Three.js Dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Render Native 1920x1080 60fps Video
+        run: |
+          mkdir -p out
+          npx remotion render src/index.ts ZeraOSWhiteCinema out/raw_60fps.mp4 \
+            --codec=h264 \
+            --crf=17 \
+            --gl=angle \
+            --concurrency=2
+
+      - name: Mux Original Narration Audio (Lossless Sync)
+        run: |
+          ffmpeg -y -i out/raw_60fps.mp4 -i public/narration.wav \
+            -c:v copy -c:a aac -b:a 320k -ar 48000 \
+            -map 0:v:0 -map 1:a:0 -shortest \
+            out/ZeraOS_White_Cinematic_Master.mp4
+
+      - name: Package Complete Remotion Source Archive
+        run: zip -r out/ZeraOS_White_Cinema_Source.zip package.json tsconfig.json src public align_audio.py
+
+      - name: Publish Master Video & Source Code to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0-white-cinema
+          name: ZeraOS White Cinematic Film (1080p 60FPS)
+          files: |
+            out/ZeraOS_White_Cinematic_Master.mp4
+            out/ZeraOS_White_Cinema_Source.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
